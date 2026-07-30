@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - "feature/**"
+  pull_request:
+    branches:
+      - main
+      - develop
+
+permissions:
+  contents: read
+
+jobs:
+  quality-and-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: pipelineguard_test
+          POSTGRES_USER: pipelineguard_test
+          POSTGRES_PASSWORD: pipelineguard_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pipelineguard_test -d pipelineguard_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      ENVIRONMENT: test
+      DEBUG: "false"
+      LOG_LEVEL: CRITICAL
+      CORS_ALLOWED_ORIGINS: "[]"
+      DATABASE_URL: postgresql+psycopg://pipelineguard_test:pipelineguard_test_password@localhost:5432/pipelineguard_test
+      TEST_DATABASE_URL: postgresql+psycopg://pipelineguard_test:pipelineguard_test_password@localhost:5432/pipelineguard_test
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Check installed dependencies
+        run: python -m pip check
+
+      - name: Validate repository configuration
+        run: python scripts/validate_repository.py
+
+      - name: Compile Python source
+        run: python -m compileall -q backend tests scripts
+
+      - name: Check formatting
+        run: python -m ruff format --check .
+
+      - name: Run Ruff lint
+        run: python -m ruff check .
+
+      - name: Run MyPy
+        run: python -m mypy backend
+
+      - name: Run database migrations
+        run: python -m alembic upgrade head
+
+      - name: Show current migration
+        run: python -m alembic current
+
+      - name: Run Pytest
+        run: python -m pytest --cov=backend.app --cov-report=term-missing
+
+      - name: Prepare Compose environment
+        run: cp .env.example .env
+
+      - name: Validate Docker Compose
+        run: docker compose config
+
+      - name: Build API image
+        run: docker build -t pipelineguard-api:test .
