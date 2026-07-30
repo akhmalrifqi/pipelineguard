@@ -1,0 +1,21 @@
+services:
+  db-test:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: pipelineguard_test
+      POSTGRES_USER: pipelineguard_test
+      POSTGRES_PASSWORD: pipelineguard_test_password
+    ports:
+      - "55432:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U pipelineguard_test -d pipelineguard_test",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+      start_period: 3s
